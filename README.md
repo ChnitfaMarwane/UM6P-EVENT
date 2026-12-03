@@ -65,7 +65,7 @@ src/
   assets/          Static styles, branding, and login background video
   components/      NavbarHeader, EventCard, CreateEventModal
   composables/     useAuth and useEvents state & Firestore logic
-  data/            Initial sample events dataset
+  data/            Campus events catalog
   firebase/        Firebase SDK configuration
   router/          Route definitions and auth guards
   views/           AuthView and EventsView

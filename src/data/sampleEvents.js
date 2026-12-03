@@ -1,20 +1,6 @@
-/**
- * Sample UM6P campus events matching the TP-6 collection schema:
- * {
- *   img: urlImage,
- *   title: "Concert de fin d'année",
- *   description: "...",
- *   date: "2024-07-01T18:00:00Z",
- *   isFree: true / false,
- *   Price: 100,
- *   yesVotes: 0,
- *   noVotes: 0,
- *   createdAt: "...",
- *   updatedAt: "..."
- * }
- */
-export const SAMPLE_EVENTS = [
+export const INITIAL_EVENTS = [
   {
+    id: 'um6p-science-week',
     img: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1000&q=80',
     title: 'UM6P Science Week & Tech Summit',
     description:
@@ -26,6 +12,7 @@ export const SAMPLE_EVENTS = [
     noVotes: 4
   },
   {
+    id: 'um6p-concert-fin-annee',
     img: 'https://images.unsplash.com/photo-1501281668745-f7f57925c3b4?auto=format&fit=crop&w=1000&q=80',
     title: "Concert de fin d'année universitaire",
     description:
@@ -37,6 +24,7 @@ export const SAMPLE_EVENTS = [
     noVotes: 15
   },
   {
+    id: 'um6p-hackathon-greentech',
     img: 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?auto=format&fit=crop&w=1000&q=80',
     title: 'Hackathon GreenTech & Smart Campus 48h',
     description:
@@ -48,6 +36,7 @@ export const SAMPLE_EVENTS = [
     noVotes: 9
   },
   {
+    id: 'um6p-tournoi-inter-universites',
     img: 'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?auto=format&fit=crop&w=1000&q=80',
     title: 'Tournoi Inter-Universités UM6P Cup',
     description:

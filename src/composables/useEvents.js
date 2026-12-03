@@ -2,6 +2,8 @@ import { ref, watch, onUnmounted } from 'vue'
 import {
   collection,
   doc,
+  getDoc,
+  setDoc,
   addDoc,
   onSnapshot,
   query,
@@ -11,29 +13,57 @@ import {
 } from 'firebase/firestore'
 import { db } from '@/firebase/config'
 import { useAuth } from '@/composables/useAuth'
-import { SAMPLE_EVENTS } from '@/data/sampleEvents'
+import { INITIAL_EVENTS } from '@/data/sampleEvents'
 
-/**
- * Composable de gestion en temps réel des collections Firestore `events` et `votes`.
- * Garantit :
- * - Synchronisation temps réel via onSnapshot
- * - Un seul vote ("yes" ou "no") par étudiant et par événement via une transaction atomique
- *   et un identifiant déterministe `${eventId}_${userId}` dans la collection `votes`.
- */
 export function useEvents() {
   const { currentUser } = useAuth()
 
-  const events = ref([])
+  const events = ref([...INITIAL_EVENTS])
   const userVotes = ref({}) // Map: { [eventId]: 'yes' | 'no' }
   const loadingEvents = ref(true)
   const votingEventId = ref(null)
-  const seeding = ref(false)
   const error = ref('')
 
   let unsubscribeEvents = null
   let unsubscribeVotes = null
+  let initializedDefaults = false
+  let hasMissingDefaults = true
 
-  // Écoute en temps réel de la collection `events`
+  function mergeWithInitialEvents(firestoreEvents) {
+    const existingIds = new Set(firestoreEvents.map((ev) => ev.id))
+    const missing = INITIAL_EVENTS.filter((item) => !existingIds.has(item.id))
+    hasMissingDefaults = missing.length > 0
+    return [...firestoreEvents, ...missing].sort(
+      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+    )
+  }
+
+  async function ensureInitialEventsInFirestore() {
+    if (initializedDefaults || !currentUser.value?.uid) return
+    initializedDefaults = true
+    const nowIso = new Date().toISOString()
+
+    try {
+      await Promise.all(
+        INITIAL_EVENTS.map(async (item) => {
+          const eventRef = doc(db, 'events', item.id)
+          const snap = await getDoc(eventRef)
+          if (!snap.exists()) {
+            const { id, ...data } = item
+            await setDoc(eventRef, {
+              ...data,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            })
+          }
+        })
+      )
+    } catch (err) {
+      initializedDefaults = false
+      console.error('Erreur initialisation événements:', err)
+    }
+  }
+
   function subscribeToEvents() {
     if (unsubscribeEvents) unsubscribeEvents()
     loadingEvents.value = true
@@ -42,21 +72,25 @@ export function useEvents() {
     unsubscribeEvents = onSnapshot(
       eventsQuery,
       (snapshot) => {
-        events.value = snapshot.docs.map((docSnap) => ({
+        const docs = snapshot.docs.map((docSnap) => ({
           id: docSnap.id,
           ...docSnap.data()
         }))
+        events.value = mergeWithInitialEvents(docs)
         loadingEvents.value = false
+
+        if (hasMissingDefaults) {
+          ensureInitialEventsInFirestore()
+        }
       },
       (err) => {
         console.error('Erreur Firestore (events):', err)
-        error.value = 'Impossible de charger la liste des événements. Veuillez réessayer.'
+        events.value = [...INITIAL_EVENTS]
         loadingEvents.value = false
       }
     )
   }
 
-  // Écoute en temps réel des votes de l'utilisateur connecté dans `votes`
   function subscribeToUserVotes(uid) {
     if (unsubscribeVotes) {
       unsubscribeVotes()
@@ -92,6 +126,9 @@ export function useEvents() {
     () => currentUser.value?.uid,
     (uid) => {
       subscribeToUserVotes(uid)
+      if (uid && hasMissingDefaults) {
+        ensureInitialEventsInFirestore()
+      }
     },
     { immediate: true }
   )
@@ -102,11 +139,6 @@ export function useEvents() {
     stopWatchUser()
   })
 
-  /**
-   * Enregistre le vote ("yes" ou "no") d'un étudiant pour un événement.
-   * Utilise une transaction Firestore pour vérifier qu'aucun vote n'existe déjà
-   * et incrémenter `yesVotes` ou `noVotes` de manière atomique.
-   */
   async function castVote(eventId, choice) {
     error.value = ''
 
@@ -139,28 +171,41 @@ export function useEvents() {
         }
 
         const eventSnap = await transaction.get(eventRef)
-        if (!eventSnap.exists()) {
-          throw new Error('EVENT_NOT_FOUND')
-        }
-
-        const eventData = eventSnap.data()
-        const currentYes = Number(eventData.yesVotes || 0)
-        const currentNo = Number(eventData.noVotes || 0)
         const nowIso = new Date().toISOString()
 
-        // Création du document dans la collection Votes (conforme au schéma TP-6)
+        if (!eventSnap.exists()) {
+          const fallback = INITIAL_EVENTS.find((item) => item.id === eventId)
+          if (!fallback) {
+            throw new Error('EVENT_NOT_FOUND')
+          }
+          const { id, ...baseData } = fallback
+          const baseYes = Number(baseData.yesVotes || 0)
+          const baseNo = Number(baseData.noVotes || 0)
+
+          transaction.set(eventRef, {
+            ...baseData,
+            yesVotes: choice === 'yes' ? baseYes + 1 : baseYes,
+            noVotes: choice === 'no' ? baseNo + 1 : baseNo,
+            createdAt: nowIso,
+            updatedAt: nowIso
+          })
+        } else {
+          const eventData = eventSnap.data()
+          const currentYes = Number(eventData.yesVotes || 0)
+          const currentNo = Number(eventData.noVotes || 0)
+
+          transaction.update(eventRef, {
+            yesVotes: choice === 'yes' ? currentYes + 1 : currentYes,
+            noVotes: choice === 'no' ? currentNo + 1 : currentNo,
+            updatedAt: nowIso
+          })
+        }
+
         transaction.set(voteRef, {
           eventId,
           userId: uid,
           vote: choice,
           createdAt: nowIso
-        })
-
-        // Mise à jour atomique du compteur dans la collection Events
-        transaction.update(eventRef, {
-          yesVotes: choice === 'yes' ? currentYes + 1 : currentYes,
-          noVotes: choice === 'no' ? currentNo + 1 : currentNo,
-          updatedAt: nowIso
         })
       })
     } catch (err) {
@@ -178,15 +223,14 @@ export function useEvents() {
     }
   }
 
-  /**
-   * Ajoute un nouvel événement dans la collection `events` en respectant le modèle du TP-6.
-   */
   async function createEvent(payload) {
     error.value = ''
     if (!currentUser.value?.uid) {
       error.value = 'Veuillez vous connecter pour proposer un événement.'
       throw new Error(error.value)
     }
+
+    await ensureInitialEventsInFirestore()
 
     const nowIso = new Date().toISOString()
     const isFree = Boolean(payload.isFree)
@@ -208,44 +252,13 @@ export function useEvents() {
     return addDoc(collection(db, 'events'), newEvent)
   }
 
-  /**
-   * Initialise la base Firestore avec des événements de démonstration UM6P si elle est vide.
-   */
-  async function seedSampleEvents() {
-    error.value = ''
-    if (!currentUser.value?.uid) {
-      error.value = 'Connectez-vous pour importer le calendrier initial.'
-      throw new Error(error.value)
-    }
-
-    seeding.value = true
-    try {
-      const nowIso = new Date().toISOString()
-      for (const item of SAMPLE_EVENTS) {
-        await addDoc(collection(db, 'events'), {
-          ...item,
-          createdAt: nowIso,
-          updatedAt: nowIso
-        })
-      }
-    } catch (err) {
-      console.error('Erreur lors du chargement des événements initiaux:', err)
-      error.value = "Impossible d'importer le calendrier initial."
-      throw err
-    } finally {
-      seeding.value = false
-    }
-  }
-
   return {
     events,
     userVotes,
     loadingEvents,
     votingEventId,
-    seeding,
     error,
     castVote,
-    createEvent,
-    seedSampleEvents
+    createEvent
   }
 }

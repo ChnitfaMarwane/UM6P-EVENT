@@ -9,11 +9,9 @@ const {
   userVotes,
   loadingEvents,
   votingEventId,
-  seeding,
   error,
   castVote,
-  createEvent,
-  seedSampleEvents
+  createEvent
 } = useEvents()
 
 const activeFilter = ref('all') // 'all' | 'pending' | 'voted'
@@ -60,15 +58,6 @@ async function onCreateEvent(payload) {
   await createEvent(payload)
   showCreateModal.value = false
   showToast('Nouvel événement publié avec succès.')
-}
-
-async function onSeedEvents() {
-  try {
-    await seedSampleEvents()
-    showToast('Le programme des événements du campus a été chargé.')
-  } catch {
-    // L'erreur est affichée dans la bannière
-  }
 }
 </script>
 
@@ -153,28 +142,6 @@ async function onSeedEvents() {
     <div v-if="loadingEvents" class="state-box">
       <div class="spinner"></div>
       <p>Chargement du calendrier des événements...</p>
-    </div>
-
-    <!-- Aucun événement programmé -->
-    <div v-else-if="events.length === 0" class="state-box empty-state">
-      <h3>Aucun événement soumis au vote pour le moment</h3>
-      <p>
-        Importez le programme initial de la vie étudiante ou soumettez une nouvelle proposition
-        d'événement.
-      </p>
-      <div class="empty-actions">
-        <button
-          type="button"
-          class="btn btn-primary"
-          :disabled="seeding"
-          @click="onSeedEvents"
-        >
-          {{ seeding ? 'Chargement...' : 'Charger le programme initial UM6P' }}
-        </button>
-        <button type="button" class="btn btn-outline" @click="showCreateModal = true">
-          Proposer un événement
-        </button>
-      </div>
     </div>
 
     <!-- Aucun résultat pour le filtre -->
