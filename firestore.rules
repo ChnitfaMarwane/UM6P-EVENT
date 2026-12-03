@@ -1,0 +1,46 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper: check authenticated university student
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Collection Events: readable by everyone, creatable & vote-updatable by authenticated students
+    match /events/{eventId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.yesVotes is int
+        && request.resource.data.noVotes is int;
+
+      // Only allow incrementing yesVotes or noVotes by 1 during a vote transaction
+      allow update: if isAuthenticated()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['yesVotes', 'noVotes', 'updatedAt'])
+        && (
+          (request.resource.data.yesVotes == resource.data.yesVotes + 1 && request.resource.data.noVotes == resource.data.noVotes) ||
+          (request.resource.data.noVotes == resource.data.noVotes + 1 && request.resource.data.yesVotes == resource.data.yesVotes)
+        );
+
+      allow delete: if false;
+    }
+
+    // Collection Votes: deterministic ID "${eventId}_${userId}" enforces 1 vote per user per event
+    match /votes/{voteId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.eventId is string
+        && voteId == request.resource.data.eventId + '_' + request.auth.uid
+        && (request.resource.data.vote == 'yes' || request.resource.data.vote == 'no')
+        && !exists(/databases/$(database)/documents/votes/$(voteId));
+
+      // Votes are final: a student can vote only once per event
+      allow update, delete: if false;
+    }
+  }
+}
