@@ -2,13 +2,14 @@ import { ref, watch, onUnmounted } from 'vue'
 import {
   collection,
   doc,
-  getDoc,
+  getDocs,
   setDoc,
   addDoc,
   onSnapshot,
   query,
   orderBy,
   where,
+  limit,
   runTransaction
 } from 'firebase/firestore'
 import { db } from '@/firebase/config'
@@ -18,7 +19,7 @@ import { INITIAL_EVENTS } from '@/data/sampleEvents'
 export function useEvents() {
   const { currentUser } = useAuth()
 
-  const events = ref([...INITIAL_EVENTS])
+  const events = ref([])
   const userVotes = ref({}) // Map: { [eventId]: 'yes' | 'no' }
   const loadingEvents = ref(true)
   const votingEventId = ref(null)
@@ -26,42 +27,35 @@ export function useEvents() {
 
   let unsubscribeEvents = null
   let unsubscribeVotes = null
-  let initializedDefaults = false
-  let hasMissingDefaults = true
+  let seedingPromise = null
+  let collectionIsEmpty = false
 
-  function mergeWithInitialEvents(firestoreEvents) {
-    const existingIds = new Set(firestoreEvents.map((ev) => ev.id))
-    const missing = INITIAL_EVENTS.filter((item) => !existingIds.has(item.id))
-    hasMissingDefaults = missing.length > 0
-    return [...firestoreEvents, ...missing].sort(
-      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-    )
-  }
+  async function seedIfCollectionEmpty() {
+    if (seedingPromise || !currentUser.value?.uid) return seedingPromise
 
-  async function ensureInitialEventsInFirestore() {
-    if (initializedDefaults || !currentUser.value?.uid) return
-    initializedDefaults = true
-    const nowIso = new Date().toISOString()
+    seedingPromise = (async () => {
+      try {
+        const existingSnap = await getDocs(query(collection(db, 'events'), limit(1)))
+        if (!existingSnap.empty) return
 
-    try {
-      await Promise.all(
-        INITIAL_EVENTS.map(async (item) => {
-          const eventRef = doc(db, 'events', item.id)
-          const snap = await getDoc(eventRef)
-          if (!snap.exists()) {
+        const nowIso = new Date().toISOString()
+        await Promise.all(
+          INITIAL_EVENTS.map(async (item) => {
             const { id, ...data } = item
-            await setDoc(eventRef, {
+            await setDoc(doc(db, 'events', id), {
               ...data,
               createdAt: nowIso,
               updatedAt: nowIso
             })
-          }
-        })
-      )
-    } catch (err) {
-      initializedDefaults = false
-      console.error('Erreur initialisation événements:', err)
-    }
+          })
+        )
+      } catch (err) {
+        seedingPromise = null
+        console.error('Erreur initialisation événements:', err)
+      }
+    })()
+
+    return seedingPromise
   }
 
   function subscribeToEvents() {
@@ -72,16 +66,20 @@ export function useEvents() {
     unsubscribeEvents = onSnapshot(
       eventsQuery,
       (snapshot) => {
-        const docs = snapshot.docs.map((docSnap) => ({
+        if (snapshot.empty) {
+          collectionIsEmpty = true
+          events.value = [...INITIAL_EVENTS]
+          loadingEvents.value = false
+          seedIfCollectionEmpty()
+          return
+        }
+
+        collectionIsEmpty = false
+        events.value = snapshot.docs.map((docSnap) => ({
           id: docSnap.id,
           ...docSnap.data()
         }))
-        events.value = mergeWithInitialEvents(docs)
         loadingEvents.value = false
-
-        if (hasMissingDefaults) {
-          ensureInitialEventsInFirestore()
-        }
       },
       (err) => {
         console.error('Erreur Firestore (events):', err)
@@ -126,8 +124,8 @@ export function useEvents() {
     () => currentUser.value?.uid,
     (uid) => {
       subscribeToUserVotes(uid)
-      if (uid && hasMissingDefaults) {
-        ensureInitialEventsInFirestore()
+      if (uid && collectionIsEmpty) {
+        seedIfCollectionEmpty()
       }
     },
     { immediate: true }
@@ -230,7 +228,9 @@ export function useEvents() {
       throw new Error(error.value)
     }
 
-    await ensureInitialEventsInFirestore()
+    if (collectionIsEmpty) {
+      await seedIfCollectionEmpty()
+    }
 
     const nowIso = new Date().toISOString()
     const isFree = Boolean(payload.isFree)
