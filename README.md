@@ -12,19 +12,19 @@ Students sign in with a university email address (`@um6p.ma`, `@uca.ac.ma`, `@ed
 
 Login view:
 
-[screen1]
+<img width="1920" height="944" alt="image" src="https://github.com/user-attachments/assets/9ecfbfdd-29a3-48e2-8e14-c6bd967c796f" />
 
 Registration view:
 
-[screen2]
+<img width="1920" height="943" alt="image" src="https://github.com/user-attachments/assets/9b82f87e-571b-4b73-8169-5fc13ba9a2b5" />
 
 Events dashboard:
 
-[screen3]
+<img width="1920" height="948" alt="image" src="https://github.com/user-attachments/assets/e4cd3352-2c6e-4cfa-954e-d14b6fc8b741" />
 
 Event proposal modal:
 
-[screen4]
+<img width="1920" height="1088" alt="image" src="https://github.com/user-attachments/assets/c2d44914-77f8-429b-9d68-725c2b7f5ea2" />
 
 ## Architecture
 
